@@ -1556,6 +1556,9 @@ net_sync = true
 #* Starts with the Network Interface specified here.
 net_iface = ""
 
+#* Always show the network interface used for the internet connection and follow it when it changes, e.g. from cable to wifi. Overrides net_iface.
+net_follow_internet = true
+
 #* "True" shows bitrates in base 10 (Kbps, Mbps). "False" shows bitrates in binary sizes (Kibps, Mibps, etc.). "Auto" uses base_10_sizes.
 base_10_bitrate = "Auto"
 

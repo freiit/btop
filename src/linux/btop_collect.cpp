@@ -27,6 +27,7 @@ tab-size = 4
 #include <numeric>
 #include <optional>
 #include <ranges>
+#include <sstream>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
@@ -36,6 +37,7 @@ tab-size = 4
 #include <dlfcn.h>
 #include <ifaddrs.h>
 #include <net/if.h>
+#include <net/route.h> // for RTF_UP, RTF_REJECT
 #include <netdb.h>
 #include <sys/statvfs.h>
 #include <unistd.h>
@@ -3670,6 +3672,53 @@ namespace Net {
 	bool rescale{true};
 	uint64_t timestamp{};
 
+	//* Get the interface holding the default route with the lowest metric, returns an empty string if there is none.
+	//* Physical interfaces are preferred, so a VPN tunnel doesn't hide the network card that carries its traffic.
+	static auto get_internet_iface() -> string {
+		string best;
+		bool best_physical{};
+		uint64_t best_metric{};
+
+		auto consider = [&](const string& iface, uint64_t metric) {
+			if (not v_contains(interfaces, iface) or not current_net.at(iface).connected) return;
+			std::error_code ec;
+			const bool physical = fs::exists("/sys/class/net/" + iface + "/device", ec);
+			if (best.empty() or (physical and not best_physical) or (physical == best_physical and metric < best_metric)) {
+				best = iface;
+				best_physical = physical;
+				best_metric = metric;
+			}
+		};
+
+		string line;
+
+		//? Columns: Iface Destination Gateway Flags RefCnt Use Metric Mask ...
+		std::ifstream route4("/proc/net/route");
+		std::getline(route4, line); //? Skip header
+		while (std::getline(route4, line)) {
+			std::istringstream fields(line);
+			string iface, dest, gateway, mask;
+			uint64_t flags{}, refcnt{}, use{}, metric{};
+			if (not (fields >> iface >> dest >> gateway >> std::hex >> flags >> std::dec >> refcnt >> use >> metric >> mask)) continue;
+			if (dest == "00000000" and mask == "00000000" and (flags & RTF_UP) and not (flags & RTF_REJECT))
+				consider(iface, metric);
+		}
+		if (not best.empty()) return best;
+
+		//? Only use IPv6 routes if there is no IPv4 default route
+		//? Columns: Destination Prefix Source Prefix Next_hop Metric RefCnt Use Flags Iface
+		std::ifstream route6("/proc/net/ipv6_route");
+		while (std::getline(route6, line)) {
+			std::istringstream fields(line);
+			string dest, dest_prefix, src, src_prefix, next_hop, iface;
+			uint64_t metric{}, refcnt{}, use{}, flags{};
+			if (not (fields >> dest >> dest_prefix >> src >> src_prefix >> next_hop >> std::hex >> metric >> refcnt >> use >> flags >> iface)) continue;
+			if (dest_prefix == "00" and (flags & RTF_UP) and not (flags & RTF_REJECT))
+				consider(iface, metric);
+		}
+		return best;
+	}
+
 	auto collect(bool no_update) -> net_info& {
 		if (Runner::stopping) return empty_net;
 		auto& net = current_net;
@@ -3795,6 +3844,19 @@ namespace Net {
 						it = net.erase(it);
 					else
 						it++;
+				}
+			}
+
+			//? Switch to the interface used for internet, but only when it changes to not undo a manual selection
+			static string internet_iface;
+			const string new_internet_iface = Config::getB("net_follow_internet") ? get_internet_iface() : "";
+			if (new_internet_iface != internet_iface) {
+				internet_iface = new_internet_iface;
+				if (not internet_iface.empty() and selected_iface != internet_iface) {
+					selected_iface = internet_iface;
+					max_count["download"] = max_count["upload"] = {};
+					redraw = true;
+					if (net_auto) rescale = true;
 				}
 			}
 

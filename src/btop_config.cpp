@@ -248,6 +248,10 @@ namespace Config {
 
 		{"net_iface", 			"#* Starts with the Network Interface specified here."},
 
+	#ifdef __linux__
+		{"net_follow_internet",	"#* Always show the network interface used for the internet connection and follow it when it changes, e.g. from cable to wifi. Overrides net_iface."},
+	#endif
+
 	    {"base_10_bitrate",     "#* \"True\" shows bitrates in base 10 (Kbps, Mbps). \"False\" shows bitrates in binary sizes (Kibps, Mibps, etc.). \"Auto\" uses base_10_sizes."},
 
 		{"show_battery", 		"#* Show battery stats in top right if battery is present."},
@@ -363,6 +367,9 @@ namespace Config {
 		{"io_graph_combined", false},
 		{"net_auto", true},
 		{"net_sync", true},
+	#ifdef __linux__
+		{"net_follow_internet", true},
+	#endif
 		{"show_battery", true},
 		{"show_battery_watts", true},
 		{"vim_keys", false},
